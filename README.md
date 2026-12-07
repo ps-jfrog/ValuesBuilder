@@ -29,7 +29,7 @@ correctly for your specific deployment.
 
 ## Install
 
-Requires Python 3.10+ and a local `helm` 3.x binary on `PATH` (used to
+Requires Python 3.10+ and a local `helm` binary (3.17+; also verified with 4.3) on `PATH` (used to
 fetch chart data live -- nothing is vendored, so results always reflect
 the actual chart version you're targeting).
 
@@ -42,6 +42,27 @@ helm repo add authenticated-charts-releases \
   https://releases.jfrog.io/artifactory/api/helm/authenticated-charts-releases \
   --username <USERNAME> --password <PASSWORD>
 ```
+
+`https://charts.jfrog.io` works as the source too, but only with credentials for
+charts newer than 11.6.5 (anonymously it stops at 11.6.5; jfvb warns if "latest"
+resolved that way). Register either one:
+
+```bash
+helm repo add jfrog https://charts.jfrog.io --username <USERNAME> --password <IDENTITY_TOKEN>
+```
+
+jfvb finds the repo by its URL (either of the two above, preferring one with
+credentials), so any local name works (set `JFVB_HELM_REPO` to
+force a specific one). If the chart can't be fetched -- repo not registered,
+expired or wrong credentials, no network -- `jfvb build` stops with an actionable
+error and writes nothing; pass `--allow-degraded` to continue with
+reference-architecture-only sizing (unvalidated), or `--offline` to skip helm.
+
+Images for current chart releases are also served from `releases-docker.jfrog.io`
+**with authentication** (older ones, e.g. 11.6.x, were anonymous). The generated
+`RUNBOOK.md` therefore creates an image pull secret from the same credentials and
+sets `global.imagePullSecrets`; `mirror-images.sh` logs in to the source registry
+(`JFROG_USER` / `JFROG_TOKEN`) before copying.
 
 ```bash
 python3 -m venv .venv

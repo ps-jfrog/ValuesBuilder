@@ -39,9 +39,9 @@ import yaml
 from jfvb import helm_client
 from jfvb.helm_client import (
     CHART_NAME,
-    JFROG_REPO_NAME,
     JFROG_REPO_ADD_CMD,
     ProgressCallback,
+    repo_name,
 )
 
 IMAGE_RE = re.compile(r'image:\s*"?([^"\s]+)"?')
@@ -53,6 +53,8 @@ REGISTRY_IMAGE_RE = re.compile(
     r'^([ \t]*)registry:\s*"?([^"\s]+)"?\s*\n\1image:\s*"?([^"\s]+)"?',
     re.MULTILINE,
 )
+
+SOURCE_REGISTRY = "releases-docker.jfrog.io"
 
 # Keys jfvb's airgap rule injects that rewrite images to the mirror target.
 # Stripped before rendering for image discovery -- see module docstring.
@@ -213,8 +215,8 @@ def render_chart_download_instructions(chart_version: str) -> str:
             "#",
             "# --- Download the Helm chart (on a machine WITH internet) ---",
             f"# {JFROG_REPO_ADD_CMD}",
-            f"# helm repo update {JFROG_REPO_NAME}",
-            f"# helm pull {JFROG_REPO_NAME}/{CHART_NAME} --version {version}",
+            f"# helm repo update {repo_name()}",
+            f"# helm pull {repo_name()}/{CHART_NAME} --version {version}",
             f"# # produces {package} -- copy this file into the air-gapped environment",
             "#",
             "# Optional: also fetch the chart's OpenShift overlay if you need it:",
@@ -278,6 +280,16 @@ def render_mirror_script(images: list[str], target_registry: str) -> str:
         f'TARGET_REGISTRY="{target_registry}"',
         "",
     ]
+    if any(i.startswith(f"{SOURCE_REGISTRY}/") for i in images):
+        lines += [
+            f"# {SOURCE_REGISTRY} requires authentication for current chart releases.",
+            "# Export the same JFrog username / identity token used for the Helm repo:",
+            "#   export JFROG_USER=<USERNAME> JFROG_TOKEN=<IDENTITY_TOKEN>",
+            ': "${JFROG_USER:?set JFROG_USER}" "${JFROG_TOKEN:?set JFROG_TOKEN}"',
+            f'echo "$JFROG_TOKEN" | skopeo login {SOURCE_REGISTRY} -u "$JFROG_USER" --password-stdin',
+            "# If the target registry needs credentials too: skopeo login $TARGET_REGISTRY",
+            "",
+        ]
     for image in images:
         path = _strip_registry_host(image)
         if is_untagged(image):

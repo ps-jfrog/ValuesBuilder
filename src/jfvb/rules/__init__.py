@@ -17,6 +17,7 @@ from jfvb.rules import (
     modules,
     networking,
     openshift,
+    registry,
     security,
 )
 from jfvb.rules.base import RuleResult
@@ -24,6 +25,7 @@ from jfvb.rules.base import RuleResult
 ALL_RULES = [
     modules,
     airgap,
+    registry,
     affinity,
     database,
     filestore,

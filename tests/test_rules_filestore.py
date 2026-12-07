@@ -507,3 +507,15 @@ def test_nfs_notes_mention_permission_and_mount_option_gotchas():
     answers.filestore.nfs_ip = "10.0.0.5"
     result = filestore.apply(answers)
     assert any("root_squash" in n.lower() for n in result.notes)
+
+
+def test_gcs_references_existing_secret_with_chart_key():
+    # enabled:true without customSecretName/config makes `helm template` fail
+    # ("wrong type for value; expected string") on every chart version.
+    answers = Answers()
+    answers.filestore.type = FilestoreType.GCS
+    result = filestore.apply(answers)
+    sa = result.values["artifactory"]["artifactory"]["persistence"]["googleStorage"]["gcpServiceAccount"]
+    assert sa == {"enabled": True, "customSecretName": "gcs-service-account"}
+    cmds = " ".join(c for s in result.steps for c in s.commands)
+    assert "gcp.credentials.json=" in cmds

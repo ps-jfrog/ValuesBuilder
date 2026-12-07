@@ -79,3 +79,14 @@ def test_airgap_registry_step_includes_chart_download():
     commands = "\n".join(registry_steps[0].commands)
     assert "helm pull authenticated-charts-releases/jfrog-platform --version <CHART_VERSION>" in commands
     assert "images.txt" in commands
+
+
+def test_airgap_pull_secret_is_a_list_of_names_not_objects():
+    # `[{name: x}]` renders as `name: map[name:x]` in subchart pod specs.
+    answers = Answers(
+        airgapped=True,
+        custom_image_registry="registry.internal",
+        image_pull_secret_name="creds",
+    )
+    result = airgap.apply(answers)
+    assert result.values["global"]["imagePullSecrets"] == ["creds"]

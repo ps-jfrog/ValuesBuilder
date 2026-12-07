@@ -28,6 +28,8 @@ from pathlib import Path
 from tempfile import mkdtemp
 from typing import Callable
 
+import yaml
+
 # The chart is pulled from the *authenticated* releases.jfrog.io Helm repo.
 # jfvb never handles credentials: the user registers the repo once on the
 # client machine, e.g.
@@ -40,11 +42,97 @@ JFROG_REPO_NAME = os.environ.get("JFVB_HELM_REPO", "authenticated-charts-release
 JFROG_REPO_URL = (
     "https://releases.jfrog.io/artifactory/api/helm/authenticated-charts-releases"
 )
+# charts.jfrog.io is an equally valid source: it serves charts up to 11.6.5
+# anonymously and newer ones only with credentials.
+PUBLIC_REPO_URL = "https://charts.jfrog.io"
+ACCEPTED_REPO_URLS = (JFROG_REPO_URL, PUBLIC_REPO_URL)
 JFROG_REPO_ADD_CMD = (
     f"helm repo add {JFROG_REPO_NAME} {JFROG_REPO_URL} "
     "--username <USERNAME> --password <PASSWORD>"
 )
 CHART_NAME = "jfrog-platform"
+
+# Local repo name actually used for helm calls. Resolved by `ensure_repo` by
+# matching the registered repo's URL, so it works whatever the user called the
+# repo locally; an explicit JFVB_HELM_REPO always wins. Until resolved, the
+# default name is used.
+_resolved_repo_name: str | None = None
+_resolved_repo_url: str | None = None
+_resolved_repo_anonymous = False
+
+
+def repo_name() -> str:
+    return _resolved_repo_name or JFROG_REPO_NAME
+
+
+def _normalize_url(url: str) -> str:
+    return url.strip().rstrip("/").lower()
+
+
+def _repo_has_credentials() -> dict[str, bool]:
+    """Map local repo name -> whether it was registered with a username.
+
+    `helm repo list -o json` doesn't expose credentials, so read the repo
+    config file. Best effort: returns {} if it can't be read.
+    """
+
+    try:
+        path = _run(["env", "HELM_REPOSITORY_CONFIG"]).stdout.strip()
+        data = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+        return {
+            r["name"]: bool(r.get("username"))
+            for r in data.get("repositories") or []
+            if isinstance(r, dict) and "name" in r
+        }
+    except (HelmError, OSError, yaml.YAMLError, ValueError, TypeError):
+        return {}
+
+
+def _find_configured_repo(repos: list[dict]) -> str | None:
+    """Pick the local repo name to use from `helm repo list` entries.
+
+    Either accepted URL works (see `ACCEPTED_REPO_URLS`). When several match,
+    prefer one registered with credentials (an anonymous `charts.jfrog.io`
+    only exposes charts up to 11.6.5), then the releases.jfrog.io one.
+    """
+
+    names = [r.get("name") for r in repos]
+    if "JFVB_HELM_REPO" in os.environ:
+        return JFROG_REPO_NAME if JFROG_REPO_NAME in names else None
+    accepted = [_normalize_url(u) for u in ACCEPTED_REPO_URLS]
+    matches = [
+        r for r in repos if _normalize_url(str(r.get("url", ""))) in accepted
+    ]
+    if matches:
+        creds = _repo_has_credentials()
+        matches.sort(
+            key=lambda r: (
+                creds.get(r.get("name"), True) is False,  # anonymous last
+                accepted.index(_normalize_url(str(r.get("url", "")))),
+            )
+        )
+        chosen = matches[0]
+        global _resolved_repo_url, _resolved_repo_anonymous
+        _resolved_repo_url = _normalize_url(str(chosen.get("url", "")))
+        _resolved_repo_anonymous = creds.get(chosen.get("name")) is False
+        return chosen.get("name")
+    return JFROG_REPO_NAME if JFROG_REPO_NAME in names else None
+
+
+def anonymous_repo_warning() -> str | None:
+    """Warning text if the resolved repo is the public charts.jfrog.io
+    registered without credentials, else None."""
+
+    if _resolved_repo_anonymous and _resolved_repo_url == _normalize_url(PUBLIC_REPO_URL):
+        return (
+            f"Helm repo '{repo_name()}' ({PUBLIC_REPO_URL}) is registered without "
+            "credentials, so only chart versions up to 11.6.5 are visible -- "
+            "'latest' will NOT be the newest chart. Re-register it with your "
+            f"JFrog credentials: helm repo add {repo_name()} {PUBLIC_REPO_URL} "
+            "--username <USERNAME> --password <IDENTITY_TOKEN> --force-update"
+        )
+    return None
+
 
 # Called with a human-readable string describing what's currently running
 # (and how long it's been running), so a caller (typically the CLI's
@@ -97,7 +185,7 @@ def _require_helm() -> str:
         raise HelmError(
             "The 'helm' CLI was not found on PATH. jfvb shells out to helm "
             "to fetch chart data, render templates, and list versions -- "
-            "install Helm 3.17+ and make sure it's on PATH, then retry "
+            "install Helm 3.17+ (4.x also works) and make sure it's on PATH, then retry "
             "(or pass --offline to skip live chart calls entirely)."
         )
     return helm_path
@@ -166,7 +254,18 @@ def _explain_failure(display: str, returncode: int, stderr: str) -> str:
     hint = ""
     if "no cached repo" in lowered or "no repositories" in lowered:
         hint = f" (hint: the JFrog chart repo may not be configured -- run: {JFROG_REPO_ADD_CMD})"
-    elif any(t in lowered for t in ("401", "403", "unauthorized", "forbidden")):
+    elif any(
+        t in lowered
+        for t in (
+            "401",
+            "403",
+            "unauthorized",
+            "forbidden",
+            # `helm repo update` hides the HTTP status behind this generic
+            # message when stored credentials are expired/revoked.
+            "failed to update the following repositories",
+        )
+    ):
         hint = (
             " (hint: authentication failed -- re-run `helm repo add` with valid "
             f"credentials: {JFROG_REPO_ADD_CMD} --force-update)"
@@ -174,7 +273,9 @@ def _explain_failure(display: str, returncode: int, stderr: str) -> str:
     elif "not found" in lowered and "version" in lowered:
         hint = (
             " (hint: that chart version may not exist -- run `helm search "
-            f"repo {JFROG_REPO_NAME}/{CHART_NAME} --versions` to see what's available)"
+            f"repo {repo_name()}/{CHART_NAME} --versions` to see what's available; "
+            "a charts.jfrog.io repo registered without credentials only shows "
+            "versions up to 11.6.5)"
         )
     elif any(
         term in lowered
@@ -208,19 +309,23 @@ def ensure_repo(on_progress: ProgressCallback | None = None) -> None:
     ever passed through or stored by this tool.
     """
 
-    configured: list[str] = []
+    repos: list[dict] = []
     try:
         result = _run(["repo", "list", "-o", "json"], on_progress=on_progress)
-        configured = [r["name"] for r in json.loads(result.stdout)]
-    except (HelmError, json.JSONDecodeError, KeyError, TypeError):
+        repos = [r for r in json.loads(result.stdout) if isinstance(r, dict)]
+    except (HelmError, json.JSONDecodeError, TypeError):
         pass  # `helm repo list` exits non-zero when no repos exist at all
-    if JFROG_REPO_NAME not in configured:
+    found = _find_configured_repo(repos)
+    if found is None:
         raise HelmError(
-            f"Helm repo '{JFROG_REPO_NAME}' is not configured on this machine. "
+            f"No Helm repo for {JFROG_REPO_URL} is configured on this machine "
+            f"(looked for that URL, then for a repo named '{repo_name()}'). "
             f"Add it with credentials first:\n  {JFROG_REPO_ADD_CMD}\n"
-            "(set JFVB_HELM_REPO if you registered it under a different name)."
+            "(set JFVB_HELM_REPO to use a repo registered under another name)."
         )
-    _run(["repo", "update", JFROG_REPO_NAME], on_progress=on_progress)
+    global _resolved_repo_name
+    _resolved_repo_name = found
+    _run(["repo", "update", found], on_progress=on_progress)
 
 
 def list_versions(
@@ -232,7 +337,7 @@ def list_versions(
         [
             "search",
             "repo",
-            f"{JFROG_REPO_NAME}/{CHART_NAME}",
+            f"{repo_name()}/{CHART_NAME}",
             "--versions",
             "-o",
             "json",
@@ -248,9 +353,9 @@ def list_versions(
         ) from exc
     if not entries:
         raise HelmError(
-            f"`helm search repo {JFROG_REPO_NAME}/{CHART_NAME}` returned no "
+            f"`helm search repo {repo_name()}/{CHART_NAME}` returned no "
             "versions. The repo may not have synced correctly -- try "
-            f"`helm repo update {JFROG_REPO_NAME}` manually to check."
+            f"`helm repo update {repo_name()}` manually to check."
         )
     return [entry["version"] for entry in entries]
 
@@ -275,7 +380,7 @@ def pull_chart(
     _run(
         [
             "pull",
-            f"{JFROG_REPO_NAME}/{CHART_NAME}",
+            f"{repo_name()}/{CHART_NAME}",
             "--version",
             version,
             "--untar",
@@ -310,7 +415,7 @@ def template(
     args = [
         "template",
         release_name,
-        f"{JFROG_REPO_NAME}/{CHART_NAME}",
+        f"{repo_name()}/{CHART_NAME}",
         "--version",
         version,
         "--namespace",

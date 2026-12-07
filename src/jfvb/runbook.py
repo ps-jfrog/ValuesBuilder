@@ -8,7 +8,7 @@ from pathlib import Path
 
 from jfvb.answers import Answers
 from jfvb.builder import BuildOutput
-from jfvb.helm_client import JFROG_REPO_ADD_CMD, JFROG_REPO_NAME
+from jfvb.helm_client import JFROG_REPO_ADD_CMD, repo_name
 from jfvb.rules.base import PHASE_ORDER, SetupStep
 
 PHASE_TITLES = {
@@ -30,11 +30,11 @@ def _install_step(answers: Answers, chart_version: str | None) -> SetupStep:
     version = chart_version or "<CHART_VERSION>"
     commands = [
         f"# Skip if already configured: {JFROG_REPO_ADD_CMD}",
-        f"helm repo update {JFROG_REPO_NAME}",
+        f"helm repo update {repo_name()}",
         f"kubectl create namespace {answers.namespace} --dry-run=client -o yaml | kubectl apply -f -",
     ]
     install_cmd = (
-        f"helm upgrade --install {answers.release_name} {JFROG_REPO_NAME}/jfrog-platform \\\n"
+        f"helm upgrade --install {answers.release_name} {repo_name()}/jfrog-platform \\\n"
         f"  --namespace {answers.namespace} \\\n"
         f"  --version {version} \\\n"
         "  -f customvalues.yaml"

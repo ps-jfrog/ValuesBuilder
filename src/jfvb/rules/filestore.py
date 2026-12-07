@@ -101,7 +101,7 @@ one way to keep the credential in an actual Secret object.
 from __future__ import annotations
 
 from jfvb.answers import Answers, FilestoreMode, FilestoreType, SizeTier
-from jfvb.helm_client import JFROG_REPO_NAME
+from jfvb.helm_client import repo_name
 from jfvb.refdata import get_tier
 from jfvb.rules.base import RuleResult, SetupStep
 
@@ -212,7 +212,7 @@ def _out_of_band_credential_step(
         phase="filestore",
         title=title,
         commands=[
-            f"helm upgrade --install {answers.release_name} {JFROG_REPO_NAME}/jfrog-platform \\",
+            f"helm upgrade --install {answers.release_name} {repo_name()}/jfrog-platform \\",
             f"  --namespace {answers.namespace} \\",
             f"  {set_args} \\",
             "  -f customvalues.yaml",
@@ -607,7 +607,12 @@ def apply(answers: Answers) -> RuleResult:
             "googleStorage": {
                 "bucketName": fs.gcs_bucket or "<GCS_BUCKET_NAME>",
                 "path": fs.gcs_path,
-                "gcpServiceAccount": {"enabled": True},
+                # `enabled: true` alone makes the chart try to render an inline
+                # `config` string and fail; point it at the pre-created secret.
+                "gcpServiceAccount": {
+                    "enabled": True,
+                    "customSecretName": "gcs-service-account",
+                },
                 **_direct_download_fields(answers),
             },
         }
@@ -620,9 +625,9 @@ def apply(answers: Answers) -> RuleResult:
             )
         )
         notes.append(
-            "Requires a GCP service-account key supplied via "
-            "artifactory.persistence.googleStorage.gcpServiceAccount "
-            "(existing secret or inline JSON)."
+            "Requires a GCP service-account key, supplied via the "
+            "'gcs-service-account' secret created in the runbook "
+            "(referenced by gcpServiceAccount.customSecretName)."
         )
         notes.append(
             "Google Cloud Storage as a filestore requires at least a "
@@ -640,9 +645,12 @@ def apply(answers: Answers) -> RuleResult:
                 title="Create the GCP service-account secret for GCS access",
                 commands=[
                     f"kubectl -n {answers.namespace} create secret generic gcs-service-account \\",
-                    "  --from-file=gcp-service-account.json=<PATH_TO_SERVICE_ACCOUNT_JSON>",
+                    "  --from-file=gcp.credentials.json=<PATH_TO_SERVICE_ACCOUNT_JSON>",
                 ],
-                explanation="The GCS-backed binary provider authenticates using this service-account key.",
+                explanation=(
+                    "The GCS-backed binary provider authenticates using this service-account key. "
+                    "The key name must be gcp.credentials.json -- that is the file the chart mounts."
+                ),
             )
         )
 

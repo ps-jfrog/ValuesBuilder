@@ -192,3 +192,19 @@ def test_render_mirror_script_flags_untagged_images():
     )
     assert "# NOTE:" in script
     assert "renders without a tag" in script
+
+
+def test_render_mirror_script_logs_in_to_authenticated_source_registry():
+    script = render_mirror_script(
+        ["releases-docker.jfrog.io/jfrog/artifactory-pro:7.173.27"],
+        target_registry="registry.internal.corp",
+    )
+    login = script.index("skopeo login releases-docker.jfrog.io")
+    copy = script.index("skopeo copy")
+    assert login < copy
+    assert "JFROG_USER" in script and "JFROG_TOKEN" in script
+
+
+def test_render_mirror_script_skips_login_for_other_sources():
+    script = render_mirror_script(["quay.io/x/y:1"], target_registry="r.corp")
+    assert "skopeo login" not in script

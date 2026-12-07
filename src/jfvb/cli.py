@@ -82,8 +82,20 @@ def main() -> None:
     show_default=True,
     help="Dry-run `helm template` with the generated file against the target chart version before saving.",
 )
+@click.option(
+    "--allow-degraded",
+    is_flag=True,
+    default=False,
+    help="If the chart can't be fetched (repo not registered, bad credentials, "
+    "network), continue with reference-architecture-only sizing instead of "
+    "failing. Output is less accurate and is not validated against the chart.",
+)
 def build(
-    output_dir: Path, answers_file: Path | None, offline: bool, validate: bool
+    output_dir: Path,
+    answers_file: Path | None,
+    offline: bool,
+    validate: bool,
+    allow_degraded: bool,
 ) -> None:
     """Generate customvalues.yaml + SUMMARY.md + RUNBOOK.md.
 
@@ -91,7 +103,7 @@ def build(
     """
 
     try:
-        _run_build(output_dir, offline, validate, answers_file)
+        _run_build(output_dir, offline, validate, answers_file, allow_degraded)
     except KeyboardInterrupt:
         console.print("\n[yellow]Cancelled -- nothing was written.[/yellow]")
         raise SystemExit(130)
@@ -134,6 +146,7 @@ def _run_build(
     offline: bool,
     validate: bool,
     answers_file: Path | None = None,
+    allow_degraded: bool = False,
 ) -> None:
     if answers_file is not None:
         answers = load_answers(answers_file)
@@ -156,7 +169,17 @@ def _run_build(
                     chart_version, update_repo=not repo_synced, on_progress=progress
                 )
             console.print(f"[dim]· using chart version {chart_version}[/dim]")
+            if anon_warning := helm_client.anonymous_repo_warning():
+                console.print(f"[yellow]![/yellow] {anon_warning}")
         except HelmError as exc:
+            if not allow_degraded:
+                raise HelmError(
+                    f"{exc}\n\nCouldn't fetch the chart, so nothing was written "
+                    "(output would silently lack the live chart baseline and "
+                    "validation). Fix the issue above, or re-run with "
+                    "--allow-degraded to continue with reference-architecture-only "
+                    "sizing, or --offline to skip helm entirely."
+                ) from exc
             console.print(f"[yellow]![/yellow] {exc}")
             console.print(
                 "[yellow]  Continuing with reference-architecture-only sizing "
