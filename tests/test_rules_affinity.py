@@ -33,3 +33,22 @@ def test_no_node_pools_when_not_requested():
     result = affinity.apply(answers)
     assert "nodeSelector" not in result.values["artifactory"]["artifactory"]
     assert result.steps == []
+
+
+def test_node_pools_pin_frontend_jfbus_jfmelt_to_artifactory_pool():
+    answers = Answers(size_tier=SizeTier.MEDIUM, worker_node_count=5, dedicated_node_pools=True)
+    art = affinity.apply(answers).values["artifactory"]
+    for svc in ("frontend", "jfbus", "jfmelt"):
+        assert art[svc]["nodeSelector"] == {"jfrog.com/node-pool": "artifactory"}
+
+
+def test_node_pools_leave_apptrust_and_unifiedpolicy_unpinned():
+    answers = Answers(size_tier=SizeTier.MEDIUM, worker_node_count=5, dedicated_node_pools=True)
+    answers.products.apptrust = True
+    art = affinity.apply(answers).values["artifactory"]
+    assert "apptrust" not in art and "unifiedpolicy" not in art
+
+
+def test_no_microservice_selectors_without_node_pools():
+    art = affinity.apply(Answers(size_tier=SizeTier.MEDIUM)).values["artifactory"]
+    assert not any(k in art for k in ("frontend", "jfbus", "jfmelt"))

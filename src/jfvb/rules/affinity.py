@@ -27,6 +27,12 @@ from jfvb.rules.base import RuleResult, SetupStep
 
 name = "affinity"
 
+# Standalone Artifactory microservices that always run (chart default
+# `enabled: true`) and are tightly coupled to Artifactory, so they follow its
+# node pool when pools are dedicated. apptrust/unifiedpolicy are deliberately
+# left unpinned: they may schedule anywhere.
+ARTIFACTORY_POOL_MICROSERVICES = ("frontend", "jfbus", "jfmelt")
+
 NODE_POOL_LABEL_KEY = "jfrog.com/node-pool"
 
 
@@ -91,6 +97,10 @@ def apply(answers: Answers) -> RuleResult:
         values["artifactory"]["artifactory"]["nodeSelector"] = {
             NODE_POOL_LABEL_KEY: "artifactory"
         }
+        for svc in ARTIFACTORY_POOL_MICROSERVICES:
+            values["artifactory"][svc] = {
+                "nodeSelector": {NODE_POOL_LABEL_KEY: "artifactory"}
+            }
         values["artifactory"]["nginx"] = {
             "nodeSelector": {NODE_POOL_LABEL_KEY: "nginx"}
         }
@@ -113,7 +123,10 @@ def apply(answers: Answers) -> RuleResult:
         notes.append(
             "Dedicated node pools requested: nodeSelector "
             f"'{NODE_POOL_LABEL_KEY}' was set per component "
-            f"({', '.join(sorted(set(pool_labels.values())))}). Verify these "
+            f"({', '.join(sorted(set(pool_labels.values())))}); the "
+            f"{', '.join(ARTIFACTORY_POOL_MICROSERVICES)} microservices run in the "
+            "'artifactory' pool alongside Artifactory, while apptrust and "
+            "unifiedpolicy are not pinned and may schedule on any node. Verify these "
             "key paths against the rendered manifests for the target chart "
             "version (--validate), and label the corresponding worker "
             "nodes before install (see RUNBOOK.md)."
