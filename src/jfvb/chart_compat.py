@@ -135,6 +135,33 @@ FEATURES: dict[str, ChartFeature] = {
             "artifactory.jfconnect.airgap.enabled directly in values."
         ),
     ),
+    "platform_keys_required": ChartFeature(
+        id="platform_keys_required",
+        description=(
+            "global.joinKey / global.masterKey have no chart defaults; both "
+            "(or their Secret names) must be supplied on install and upgrade"
+        ),
+        since="11.7.0",
+        notes=(
+            "From chart 11.7.0 the platform chart no longer ships default "
+            "global.joinKey / global.masterKey values. Before 11.7.0 an "
+            "omitted key silently fell back to a publicly known default."
+        ),
+    ),
+    "database_admin_creds_secret": ChartFeature(
+        id="database_admin_creds_secret",
+        description=(
+            "postgres-setup-init reads its admin password from the chart "
+            "Secret <release>-database-admin-creds (global.database."
+            "adminPassword) or global.database.secrets.adminPassword"
+        ),
+        since="11.7.0",
+        notes=(
+            "From chart 11.7.0 the DB-setup init container's admin login "
+            "comes from a Secret. Only relevant when initDBCreation is true "
+            "(bundled PostgreSQL); external DB setups set it to false."
+        ),
+    ),
 }
 
 

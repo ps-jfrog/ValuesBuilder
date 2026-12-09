@@ -133,6 +133,8 @@ Some chart keys move between releases. `jfvb` keeps a small registry in
 | `airgap_extra_system_yaml` | &lt; 11.5.13 | `artifactory.artifactory.extraSystemYaml.jfconnect.airgap.enabled` |
 | `airgap_jfconnect_values` | ≥ 11.5.13 (and latest) | `artifactory.jfconnect.airgap.enabled` |
 | `nginx_tls_required` | ≥ 11.6.0 (and latest) | `artifactory.nginx.tlsSecretName` / `.generateSelfSignedCert` / `.https.enabled` |
+| `platform_keys_required` | ≥ 11.7.0 (and latest) | `global.masterKey` / `global.joinKey` (or `*SecretName`) have no chart default; SUMMARY note + stronger literal-key warning |
+| `database_admin_creds_secret` | ≥ 11.7.0 (and latest) | `global.database.adminPassword` / `global.database.secrets.adminPassword` (bundled PostgreSQL only; SUMMARY warning) |
 
 `SUMMARY.md` lists which features were active for the targeted version.
 To add another use case: register a `ChartFeature` with `since`/`until`,

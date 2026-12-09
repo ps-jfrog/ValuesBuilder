@@ -35,6 +35,7 @@ chart's own README explicitly calls the bundled `bitnami/postgresql`
 from __future__ import annotations
 
 from jfvb.answers import Answers, DatabaseMode
+from jfvb.chart_compat import feature_active
 from jfvb.rules.base import RuleResult, SetupStep
 
 name = "database"
@@ -74,6 +75,21 @@ def apply(answers: Answers) -> RuleResult:
             "managed PostgreSQL (e.g. AWS RDS) for production -- bundled "
             "Postgres is meant for evaluation/dev only. Revisit this "
             "before go-live."
+        )
+        notes.append(
+            "WARNING: bundled PostgreSQL keeps the chart's default admin "
+            "password ('postgres') for postgresql.auth.postgresPassword and "
+            "global.database.adminPassword. Set both to the same strong "
+            "value, "
+            + (
+                "or (chart 11.7.0+) reference your own pre-created Secret "
+                "via global.database.secrets.adminPassword.{name,key} -- "
+                "otherwise the chart creates <release>-database-admin-creds "
+                "from global.database.adminPassword for postgres-setup-init."
+                if feature_active("database_admin_creds_secret", answers.chart_version)
+                else "or reference a Secret via "
+                "global.database.secrets.adminPassword.{name,key}."
+            )
         )
         return RuleResult(values=values, notes=notes, steps=steps)
 

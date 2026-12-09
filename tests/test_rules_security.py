@@ -72,3 +72,33 @@ def test_fresh_vs_upgrade_use_custom_secret_names_in_commands():
 
 def test_applies_always_true():
     assert security.applies(Answers()) is True
+
+
+def _answers(version, source=KeySource.GENERATE):
+    a = Answers()
+    a.chart_version = version
+    a.security.master_key_source = source
+    a.security.join_key_source = source
+    return a
+
+
+def test_keys_required_note_from_11_7_0():
+    result = security.apply(_answers("11.7.0"))
+    assert any(n.startswith("NOTE") and "11.7.0" in n for n in result.notes)
+    # informational only: must not count as a warning
+    assert not any(n.startswith("WARNING") for n in result.notes)
+
+
+def test_no_keys_required_note_before_11_7_0():
+    result = security.apply(_answers("11.6.15"))
+    assert not any("11.7.0" in n for n in result.notes)
+
+
+def test_literal_placeholder_warning_is_stronger_from_11_7_0():
+    new = security.apply(_answers("11.8.7", KeySource.LITERAL))
+    old = security.apply(_answers("11.6.15", KeySource.LITERAL))
+    new_w = [n for n in new.notes if n.startswith("WARNING")]
+    old_w = [n for n in old.notes if n.startswith("WARNING")]
+    assert len(new_w) == len(old_w) == 2
+    assert any("MUST replace" in n for n in new_w)
+    assert not any("MUST replace" in n for n in old_w)

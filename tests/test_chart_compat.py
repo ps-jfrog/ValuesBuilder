@@ -61,3 +61,11 @@ def test_active_features_lists_expected_for_new_chart():
 def test_unknown_feature_raises():
     with pytest.raises(KeyError, match="unknown chart feature"):
         feature_active("does_not_exist", "11.5.13")
+
+
+def test_11_7_features_flip_at_11_7_0():
+    for fid in ("platform_keys_required", "database_admin_creds_secret"):
+        assert feature_active(fid, "11.6.15") is False
+        assert feature_active(fid, "11.7.0") is True
+        assert feature_active(fid, "11.8.7") is True
+        assert feature_active(fid, None) is True

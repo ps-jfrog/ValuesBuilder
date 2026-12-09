@@ -17,6 +17,7 @@ currently-running keys instead (mismatched keys break startup).
 from __future__ import annotations
 
 from jfvb.answers import Answers, KeySource
+from jfvb.chart_compat import feature_active
 from jfvb.rules.base import RuleResult, SetupStep
 
 name = "security"
@@ -30,6 +31,7 @@ def apply(answers: Answers) -> RuleResult:
     sec = answers.security
     notes: list[str] = []
     values: dict = {"global": {}}
+    keys_required = feature_active("platform_keys_required", answers.chart_version)
 
     if sec.master_key_source == KeySource.LITERAL:
         values["global"]["masterKey"] = "<MASTER_KEY>"
@@ -37,6 +39,12 @@ def apply(answers: Answers) -> RuleResult:
             "WARNING: literal master key requested -- this will be stored "
             "in plaintext in customvalues.yaml. Fine for a disposable "
             "eval; use an existing-secret ref for anything else."
+            + (
+                " <MASTER_KEY> is a placeholder you MUST replace: chart "
+                "11.7.0+ has no default key, so install fails without one."
+                if keys_required
+                else ""
+            )
         )
     else:
         values["global"]["masterKeySecretName"] = sec.master_key_secret_name
@@ -46,9 +54,24 @@ def apply(answers: Answers) -> RuleResult:
         notes.append(
             "WARNING: literal join key requested -- same plaintext caveat "
             "as the master key above."
+            + (
+                " <JOIN_KEY> must be replaced too (no chart default from 11.7.0)."
+                if keys_required
+                else ""
+            )
         )
     else:
         values["global"]["joinKeySecretName"] = sec.join_key_secret_name
+
+    if keys_required:
+        notes.append(
+            "NOTE: chart 11.7.0+ ships no default global.masterKey / "
+            "global.joinKey -- both are mandatory on every install AND "
+            "upgrade (pass them via the Secrets referenced in "
+            "customvalues.yaml, or literally). Upgrading from a pre-11.7.0 "
+            "chart that silently used the old defaults? Pass those same "
+            "keys explicitly or the existing databases will not match."
+        )
 
     if answers.fresh_deployment:
         commands = [

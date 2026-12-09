@@ -118,3 +118,24 @@ def test_sql_generation_uses_product_specific_names():
     sql = database._sql_for_product("xray")
     assert "CREATE DATABASE xray;" in sql
     assert "CREATE USER xray" in sql
+
+
+def _bundled(version):
+    a = Answers()
+    a.database.mode = DatabaseMode.BUNDLED
+    a.chart_version = version
+    return database.apply(a)
+
+
+def test_bundled_warns_about_default_admin_password_with_secret_hint_from_11_7_0():
+    new = [n for n in _bundled("11.7.2").notes if "admin password" in n]
+    assert len(new) == 1 and new[0].startswith("WARNING")
+    assert "database-admin-creds" in new[0]
+    old = [n for n in _bundled("11.6.15").notes if "admin password" in n]
+    assert len(old) == 1 and "database-admin-creds" not in old[0]
+
+
+def test_external_mode_has_no_admin_password_warning():
+    a = Answers()
+    a.chart_version = "11.8.7"
+    assert not any("admin password" in n for n in database.apply(a).notes)
